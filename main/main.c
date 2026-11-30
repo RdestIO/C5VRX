@@ -117,6 +117,7 @@ void app_main(void)
     if (splash) splash_wait_gain(splash_t0, splash_holds, ready_deadline);
     menu_splash_end();
     s_boot_stage = "ready";
+    ctl_uart_start();   /* RdestIO fork: control line on D6 (Clock Pin D10 ON only); after boot, RAM is tight before */
     s_boot_ready_ms = (esp_timer_get_time() - app_t0) / 1000;
     printf("BOOT_TIMING ready_ms=%lld target_ms=10000\n", s_boot_ready_ms);
     char gain_name[16];

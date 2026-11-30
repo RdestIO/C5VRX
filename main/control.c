@@ -71,6 +71,10 @@ volatile bool s_detected_std_valid;
 volatile video_standard_t s_detected_std = VIDEO_STD_NTSC;
 volatile int64_t s_last_video_us;
 QueueHandle_t s_commands;
+volatile int s_cmd_done_code;
+volatile bool s_cmd_done_ok;
+volatile uint32_t s_cmd_done_seq;
+volatile bool s_channel_scan;
 
 /* One control-task scratch buffer: the control window (gain), then the
  * longer AFC window over it, and during a scan (receiver paused) a separate
@@ -233,9 +237,10 @@ static analog_video_t channel_confidence(uint8_t scan_gain, uint8_t max_gain, in
     return video;
 }
 
-static void scan(void)
+static bool scan(void)
 {
-    if (!receiver_pause("SCAN")) return;
+    if (!receiver_pause("SCAN")) return false;
+    s_channel_scan = true;
     const size_t original = rf_channel_index();
     const uint8_t max_gain = rf_gain_table()->max_index, scan_gain = 52u;
     size_t best = original;
@@ -279,6 +284,8 @@ static void scan(void)
     receiver_resume();
     printf("SCAN result=%s channel=%s\n", best_video < 0 ? "none_kept" : "found", rf_channel()->name);
     after_retune();
+    s_channel_scan = false;
+    return true;
 }
 
 /* ---- Menu actions ---------------------------------------------------------- */
@@ -403,13 +410,51 @@ static void menu_action(void)
     if (s_menu_active) menu_render();
 }
 
+/* Commands with an argument (ctl_uart.c). Returns false when refused. */
+static bool command_arg(int c)
+{
+    const unsigned arg = (unsigned)c & 0xFFu;
+    switch (c & CMD_KIND_MASK) {
+    case CMD_SET_CHANNEL:
+        if (arg >= FPV_CHANNELS || s_channel_scan) return false;
+        if (arg == rf_channel_index()) return true;
+        if (rf_set_channel(arg) != ESP_OK) return false;
+        after_retune();
+        return true;
+    case CMD_SET_STD:
+        if (arg > STD_MODE_PAL) return false;
+        if (s_std_mode != (std_mode_t)arg) { menu_set_standard_mode((std_mode_t)arg); settings_save(); }
+        return true;
+    case CMD_CTL_SCAN:
+        return !s_channel_scan && scan();
+    default: return false;
+    }
+}
+
+static void command_run(int c, unsigned *menu_idle);
+
 static void command(int c, unsigned *menu_idle)
 {
-    *menu_idle = 0;
+    bool ok = true;
     if (menu_status_active()) {   /* a calibration owns the picture */
-        printf("COMMAND %c refused=busy (a calibration or lane test owns the picture; retry when it ends)\n", c);
-        return;
+        *menu_idle = 0;
+        if (c & CMD_KIND_MASK) printf("COMMAND 0x%06x refused=busy (a calibration or lane test owns the picture)\n", c);
+        else printf("COMMAND %c refused=busy (a calibration or lane test owns the picture; retry when it ends)\n", c);
+        ok = false;
+    } else if (c & CMD_KIND_MASK) {
+        *menu_idle = 0;
+        ok = command_arg(c);
+    } else {
+        command_run(c, menu_idle);
     }
+    s_cmd_done_ok = ok;
+    s_cmd_done_code = c;
+    ++s_cmd_done_seq;
+}
+
+static void command_run(int c, unsigned *menu_idle)
+{
+    *menu_idle = 0;
     switch (c) {
     case 'G': receiver_set_gain_mode(receiver_gain_mode_next(receiver_gain_mode()), true); prefs_save(); break;
     /* Decoder P64 -> U85Q -> U50P64: a verified restart behind the shared 5 s guard. */

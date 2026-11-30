@@ -144,7 +144,7 @@ jobs:
         working-directory: test
         run: |
           set -euo pipefail   # each compile on its own line: in "cc && ./t" a failed cc did not stop -e
-          for t in test_quiet test_profile test_diag test_afc test_afc_measure test_control_window test_cn_observation test_transport_recovery test_calibration_noise test_sphase test_dco_slots test_dc_servo test_flightlog test_rx_state test_dac_check test_sense_metrics; do
+          for t in test_quiet test_profile test_diag test_afc test_afc_measure test_control_window test_cn_observation test_transport_recovery test_calibration_noise test_sphase test_dco_slots test_dc_servo test_flightlog test_rx_state test_dac_check test_sense_metrics test_ctl_line; do
             cc -O2 -std=c11 -Wall -Wextra -Werror -I../main "$t.c" -lm -o "/tmp/$t"
             "/tmp/$t" | tail -1
           done

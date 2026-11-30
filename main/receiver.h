@@ -193,6 +193,17 @@ extern volatile bool s_detected_std_valid;
 extern volatile video_standard_t s_detected_std;
 extern volatile int64_t s_last_video_us;           /* last burst-confirmed sync */
 extern QueueHandle_t s_commands;
+/* Commands with an argument (RdestIO fork, ctl_uart.c): kind | token << 8 | arg.
+ * The control task records every command it ran (or refused) in s_cmd_done_*. */
+#define CMD_KIND_MASK    0xFF0000
+#define CMD_SET_CHANNEL  0x010000      /* arg = channel index */
+#define CMD_SET_STD      0x020000      /* arg = std_mode_t */
+#define CMD_CTL_SCAN     0x030000      /* channel scan, as console 's' */
+extern volatile int s_cmd_done_code;
+extern volatile bool s_cmd_done_ok;
+extern volatile uint32_t s_cmd_done_seq;
+extern volatile bool s_channel_scan;               /* the channel scan (not a calibration) runs */
+void ctl_uart_start(void);                         /* ctl_uart.c: only with Clock Pin D10 ON */
 void control_start(void);
 bool control_prepare(void); /* reserve control stack/TCB and command queue before driver allocations */
 video_standard_t menu_standard(void);

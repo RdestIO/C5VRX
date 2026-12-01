@@ -44,7 +44,7 @@ static char s_line[CTL_REPLY_MAX];
  * return 1 as soon as the channel scan runs. */
 static int run(int kind, unsigned arg, unsigned wait_ms, bool until_started)
 {
-    const int code = kind | (int)(++s_token) << 8 | (int)(arg & 0xFFu);
+    const int code = kind | (int)(++s_token) << 8 | (int)(arg & 0xFFu) | (int)(arg >> 8 & 0x7Fu) << 24;
     if (!s_commands || xQueueSend(s_commands, &code, 0) != pdTRUE) return -1;
     const int64_t until = esp_timer_get_time() + (int64_t)wait_ms * 1000;
     while (esp_timer_get_time() < until) {
@@ -87,6 +87,14 @@ static void handle(ctl_request_t r)
         else snprintf(body, BODY_CAP, "err ch %s", why(rc));
         ++s_sets;
         printf("CTL ch %s -> %s\n", s_names[r.arg], body);
+        break;
+    }
+    case CTL_SET_FREQ: {
+        int rc = busy() || s_channel_scan ? 0 : run(CMD_SET_FREQ, (unsigned)r.arg, CTL_SET_WAIT_MS, false);
+        if (rc == 1) snprintf(body, BODY_CAP, "ok freq=%u ch=%s", rf_frequency_mhz(), rf_channel()->name);
+        else snprintf(body, BODY_CAP, "err freq %s", why(rc));
+        ++s_sets;
+        printf("CTL freq %d -> %s\n", r.arg, body);
         break;
     }
     case CTL_SET_STD: {

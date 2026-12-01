@@ -35,7 +35,9 @@ static int filter_class(int p)
     return p == PROFILE_DEFAULT ? FILTER_NORMAL : p == PROFILE_WIDE ? FILTER_WIDE :
            p == PROFILE_XNARROW ? FILTER_XNARROW : FILTER_NARROW;
 }
-static uint16_t s_dev_table[FPV_CHANNELS];    /* last deviation x100 per channel, provisional */
+/* Last deviation x100 per channel, provisional; RdestIO fork: + one slot
+ * shared by hand-set frequencies (RF_CHANNEL_MANUAL). */
+static uint16_t s_dev_table[RF_CHANNEL_MANUAL + 1];
 static volatile int s_profile = PROFILE_DEFAULT;
 static const char *volatile s_reason = "boot_default";
 
@@ -65,7 +67,7 @@ static uint32_t s_live_switches, s_live_switch_fail;
 const char *profile_name(int p) { return p >= 0 && p < PROFILES ? s_names[p] : "?"; }
 int profile_active(void) { return s_profile; }
 const char *profile_reason(void) { return s_reason; }
-int profile_deviation_x100(size_t channel) { return channel < FPV_CHANNELS ? s_dev_table[channel] : 0; }
+int profile_deviation_x100(size_t channel) { return channel <= RF_CHANNEL_MANUAL ? s_dev_table[channel] : 0; }
 int profile_live_deviation_x100(void) { return s_live_channel == rf_channel_index() ? s_live_dev : -1; }
 
 int profile_for_deviation(int dev_x100)
@@ -132,7 +134,11 @@ void profile_load(void)
     /* Calibration policy: a saved preference must not start automatic RF
      * changes on the next boot. Console A is explicit for this session. */
     s_live_switch = false;
-    if (!blob_load("vtxdev", s_dev_table, sizeof(s_dev_table))) memset(s_dev_table, 0, sizeof(s_dev_table));
+    if (!blob_load("vtxdev", s_dev_table, sizeof(s_dev_table))) {
+        memset(s_dev_table, 0, sizeof(s_dev_table));
+        /* RdestIO fork: the table of a 48-channel firmware (R..L) keeps its entries. */
+        if (!blob_load("vtxdev", s_dev_table, 48u * sizeof(s_dev_table[0]))) memset(s_dev_table, 0, sizeof(s_dev_table));
+    }
 }
 
 /* Boot, before live TX: always DEFAULT; the stored deviation is only a hint

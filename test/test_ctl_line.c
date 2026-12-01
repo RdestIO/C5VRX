@@ -70,6 +70,20 @@ int main(void)
     r = one("std PAL");
     check("std PAL", r.cmd == CTL_SET_STD && r.arg == 2);
     check("std bad", one("std SECAM").cmd == CTL_BAD);
+    r = one("freq 5300");
+    check("freq 5300", r.cmd == CTL_SET_FREQ && r.arg == 5300);
+    r = one("freq 4900");
+    check("freq 4900 (min)", r.cmd == CTL_SET_FREQ && r.arg == 4900);
+    r = one("freq 6000");
+    check("freq 6000 (max)", r.cmd == CTL_SET_FREQ && r.arg == 6000);
+    check("freq 4899", one("freq 4899").cmd == CTL_BAD);
+    check("freq 6001", one("freq 6001").cmd == CTL_BAD);
+    check("freq 05300", one("freq 05300").cmd == CTL_BAD);
+    check("freq +530", one("freq +530").cmd == CTL_BAD);
+    check("freq 5300.5", one("freq 5300.5").cmd == CTL_BAD);
+    check("freq 5300 trailing space", one("freq 5300 ").cmd == CTL_BAD);
+    check("freq empty", one("freq ").cmd == CTL_BAD);
+    check("freq 53000", one("freq 53000").cmd == CTL_BAD);
     check("unknown command", one("reboot").cmd == CTL_BAD);
     check("empty body", one("").cmd == CTL_BAD);
 

@@ -39,6 +39,14 @@ bool blob_store(const char *key, const void *data, size_t size)
 void settings_save(void)
 {
     settings_t s = {SETTINGS_VERSION, (uint8_t)rf_channel_index(), (uint8_t)s_std_mode, 0};
+    /* RdestIO fork: a hand-set frequency (channel byte RF_CHANNEL_MANUAL) under
+     * its own key, so the settings blob keeps its format; an older firmware
+     * ignores the out-of-table channel byte and starts on its default. */
+    if (s.channel == RF_CHANNEL_MANUAL) {
+        uint16_t mhz = rf_frequency_mhz(), old_mhz;
+        if (!blob_load("man_mhz", &old_mhz, sizeof(old_mhz)) || old_mhz != mhz)
+            (void)blob_store("man_mhz", &mhz, sizeof(mhz));
+    }
     settings_t old;
     if (blob_load("settings", &old, sizeof(old)) && old.version == s.version &&
         old.channel == s.channel && old.std_mode == s.std_mode) return;   /* flash wear */
@@ -53,7 +61,9 @@ void settings_load(void)
         (void)transport_set_output(output);
     settings_t s;
     if (!blob_load("settings", &s, sizeof(s)) || s.version != SETTINGS_VERSION) return;
+    uint16_t mhz;
     if (s.channel < FPV_CHANNELS) (void)rf_set_channel(s.channel);
+    else if (s.channel == RF_CHANNEL_MANUAL && blob_load("man_mhz", &mhz, sizeof(mhz))) (void)rf_set_frequency(mhz);
     if (s.std_mode <= STD_MODE_PAL) s_std_mode = (std_mode_t)s.std_mode;
 }
 

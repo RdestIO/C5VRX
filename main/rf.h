@@ -82,19 +82,31 @@ static inline void rf_hwx_pads_tx(bool tx) { (void)tx; }
 const char *rf_lane_name(unsigned lane);
 
 typedef struct { const char *name; uint16_t freq_mhz; } fpv_channel_t;
-enum { FPV_BAND_R, FPV_BAND_A, FPV_BAND_B, FPV_BAND_E, FPV_BAND_F, FPV_BAND_L, FPV_BANDS };
+/* RdestIO fork: X (4990..5200) and Y (a second low band, 5333..5613) appended
+ * after L, so stored indexes 0..47 keep their channel. */
+enum { FPV_BAND_R, FPV_BAND_A, FPV_BAND_B, FPV_BAND_E, FPV_BAND_F, FPV_BAND_L, FPV_BAND_X, FPV_BAND_Y, FPV_BANDS };
 #define FPV_CHANNELS (FPV_BANDS * 8u)
+/* RdestIO fork: the index of a frequency set by hand (rf_set_frequency), name
+ * "MAN". rf_set_channel(RF_CHANNEL_MANUAL) returns to the last hand-set
+ * frequency (scan / calibration restore). Tuning range of both: */
+#define RF_CHANNEL_MANUAL FPV_CHANNELS
+#define RF_TUNE_MIN_MHZ 4900u
+#define RF_TUNE_MAX_MHZ 6000u
 const fpv_channel_t *rf_channel(void);
 size_t rf_channel_index(void);
 uint16_t rf_channel_freq(size_t index);
 const char *rf_channel_name(size_t index);
 const char *rf_band_name(unsigned band);
 esp_err_t rf_set_channel(size_t index);
+/* Tunes to mhz (RF_TUNE_MIN_MHZ..RF_TUNE_MAX_MHZ). The table channel with that
+ * frequency when there is one (the first: R7 before F8), else RF_CHANNEL_MANUAL. */
+esp_err_t rf_set_frequency(uint16_t mhz);
 void rf_next_band(void);
 void rf_next_channel(void);
 uint16_t rf_frequency_mhz(void);
 /* Espressif documents C5 channel centres 5180..5885 MHz; R8, E6..E8 sit
- * above that (tuned with phy_set_freq) and are not characterised. */
+ * above that, X1..X7 below it (tuned with phy_set_freq) and are not
+ * characterised. */
 #define RF_SPEC_MIN_MHZ 5180u
 #define RF_SPEC_MAX_MHZ 5885u
 static inline bool rf_freq_in_spec(uint16_t mhz) { return mhz >= RF_SPEC_MIN_MHZ && mhz <= RF_SPEC_MAX_MHZ; }

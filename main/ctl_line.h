@@ -18,7 +18,9 @@
 
 #define CTL_PROTO 1
 #define CTL_BODY_MAX 63          /* request body characters */
-#define CTL_REPLY_MAX 512        /* a formatted reply line, with frame and NUL */
+#define CTL_REPLY_MAX 640        /* a formatted reply line, with frame and NUL (64-channel chans ~520) */
+#define CTL_FREQ_MIN 4900        /* "freq <MHz>" range (rf.h RF_TUNE_MIN_MHZ / MAX) */
+#define CTL_FREQ_MAX 6000
 
 typedef enum {
     CTL_NONE = 0,                /* nothing complete yet */
@@ -28,6 +30,7 @@ typedef enum {
     CTL_SET_CH,                  /* "ch <name>"     -> "ok ch=<name> freq=<MHz>" | "err ch busy|bad|timeout" */
     CTL_SET_STD,                 /* "std AUTO|NTSC|PAL" -> "ok std=<mode>" | "err std ..." */
     CTL_SCAN,                    /* "scan"          -> "ok scan=1" | "err scan busy|timeout" */
+    CTL_SET_FREQ,                /* "freq <MHz>"    -> "ok freq=<MHz> ch=<name>|MAN" | "err freq busy|bad|timeout" */
     CTL_BAD,                     /* framed and checked, but no such command or argument -> "err ? bad" */
 } ctl_cmd_t;
 
@@ -40,7 +43,7 @@ typedef struct {
 
 typedef struct {
     ctl_cmd_t cmd;
-    int arg;                     /* CTL_SET_CH: channel index; CTL_SET_STD: 0 AUTO, 1 NTSC, 2 PAL */
+    int arg;                     /* CTL_SET_CH: channel index; CTL_SET_STD: 0 AUTO, 1 NTSC, 2 PAL; CTL_SET_FREQ: MHz */
 } ctl_request_t;
 
 static const char *const ctl_std_names[3] = {"AUTO", "NTSC", "PAL"};
@@ -68,6 +71,11 @@ static inline ctl_request_t ctl_parse(const char *body, const char *const *names
     else if (!strncmp(body, "ch ", 3)) {
         for (unsigned i = 0; i < n; ++i)
             if (!strcmp(body + 3, names[i])) { r.cmd = CTL_SET_CH; r.arg = (int)i; }
+    } else if (!strncmp(body, "freq ", 5)) {
+        const char *d = body + 5;
+        int v = 0, k = 0;
+        while (k < 5 && d[k] >= '0' && d[k] <= '9') v = v * 10 + (d[k++] - '0');
+        if (k == 4 && !d[k] && d[0] != '0' && v >= CTL_FREQ_MIN && v <= CTL_FREQ_MAX) { r.cmd = CTL_SET_FREQ; r.arg = v; }
     } else if (!strncmp(body, "std ", 4)) {
         for (int i = 0; i < 3; ++i)
             if (!strcmp(body + 4, ctl_std_names[i])) { r.cmd = CTL_SET_STD; r.arg = i; }

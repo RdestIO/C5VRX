@@ -199,6 +199,7 @@ extern QueueHandle_t s_commands;
 #define CMD_SET_CHANNEL  0x010000      /* arg = channel index */
 #define CMD_SET_STD      0x020000      /* arg = std_mode_t */
 #define CMD_CTL_SCAN     0x030000      /* channel scan, as console 's' */
+#define CMD_SET_FREQ     0x040000      /* arg = MHz: low 8 bits at 0..7, bits 8..14 at 24..30 */
 extern volatile int s_cmd_done_code;
 extern volatile bool s_cmd_done_ok;
 extern volatile uint32_t s_cmd_done_seq;

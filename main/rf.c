@@ -496,27 +496,38 @@ static const fpv_channel_t s_channels[FPV_BANDS][8] = {
                     {"F5", 5820}, {"F6", 5840}, {"F7", 5860}, {"F8", 5880}},
     [FPV_BAND_L] = {{"L1", 5362}, {"L2", 5399}, {"L3", 5436}, {"L4", 5473},
                     {"L5", 5510}, {"L6", 5547}, {"L7", 5584}, {"L8", 5621}},
+    [FPV_BAND_X] = {{"X1", 4990}, {"X2", 5020}, {"X3", 5050}, {"X4", 5080},
+                    {"X5", 5110}, {"X6", 5140}, {"X7", 5170}, {"X8", 5200}},
+    [FPV_BAND_Y] = {{"Y1", 5333}, {"Y2", 5373}, {"Y3", 5413}, {"Y4", 5453},
+                    {"Y5", 5493}, {"Y6", 5533}, {"Y7", 5573}, {"Y8", 5613}},
 };
 static const char *const s_band_names[FPV_BANDS] = {
-    "RACEBAND R", "BOSCAM A", "BOSCAM B", "BOSCAM E", "FATSHARK F", "LOWBAND L",
+    "RACEBAND R", "BOSCAM A", "BOSCAM B", "BOSCAM E", "FATSHARK F", "LOWBAND L", "XBAND X", "LOWBAND Y",
 };
 static size_t s_index = FPV_BAND_A * 8u;   /* A1, 5865 MHz */
 static uint16_t s_freq = 5865u;
 static int s_offset_khz;
+static fpv_channel_t s_manual = {"MAN", 0};   /* the last frequency set by hand, 0 = none yet */
 
-const fpv_channel_t *rf_channel(void) { return &s_channels[s_index / 8u][s_index % 8u]; }
-const char *rf_channel_name(size_t index) { return index < FPV_CHANNELS ? s_channels[index / 8u][index % 8u].name : "?"; }
-uint16_t rf_channel_freq(size_t index) { return index < FPV_CHANNELS ? s_channels[index / 8u][index % 8u].freq_mhz : 0; }
+const fpv_channel_t *rf_channel(void) { return s_index < FPV_CHANNELS ? &s_channels[s_index / 8u][s_index % 8u] : &s_manual; }
+const char *rf_channel_name(size_t index)
+{
+    return index < FPV_CHANNELS ? s_channels[index / 8u][index % 8u].name : index == RF_CHANNEL_MANUAL ? s_manual.name : "?";
+}
+uint16_t rf_channel_freq(size_t index)
+{
+    return index < FPV_CHANNELS ? s_channels[index / 8u][index % 8u].freq_mhz : index == RF_CHANNEL_MANUAL ? s_manual.freq_mhz : 0;
+}
 size_t rf_channel_index(void) { return s_index; }
-const char *rf_band_name(unsigned band) { return band < FPV_BANDS ? s_band_names[band] : "?"; }
+const char *rf_band_name(unsigned band) { return band < FPV_BANDS ? s_band_names[band] : band == FPV_BANDS ? "MANUAL" : "?"; }
 uint16_t rf_frequency_mhz(void) { return s_freq; }
 int rf_offset_khz(void) { return s_offset_khz; }
 
 /* Public 5 GHz centres. Off-grid FPV channels are first tuned to the
  * nearest one, then moved with phy_set_freq (zerowidth/C5VRX PR #3
  * decoded R8 and tuned E8 this way). */
-#define C5_MIN_MHZ 5180u
-#define C5_MAX_MHZ 5945u
+#define C5_MIN_MHZ RF_TUNE_MIN_MHZ   /* RdestIO fork: was 5180 / 5945 (X band, hand-set frequencies) */
+#define C5_MAX_MHZ RF_TUNE_MAX_MHZ
 static const struct { uint8_t channel; uint16_t mhz; } s_centres[] = {
     {132, 5660}, {136, 5680}, {140, 5700}, {144, 5720},
     {149, 5745}, {153, 5765}, {157, 5785}, {161, 5805},
@@ -540,8 +551,8 @@ static esp_err_t channel_setup(uint16_t mhz)
 
 esp_err_t rf_set_channel(size_t index)
 {
-    if (index >= FPV_CHANNELS) return ESP_ERR_INVALID_ARG;
-    uint16_t mhz = s_channels[index / 8u][index % 8u].freq_mhz;
+    if (index > RF_CHANNEL_MANUAL || (index == RF_CHANNEL_MANUAL && !s_manual.freq_mhz)) return ESP_ERR_INVALID_ARG;
+    uint16_t mhz = rf_channel_freq(index);
     if (mhz < C5_MIN_MHZ || mhz > C5_MAX_MHZ) return ESP_ERR_NOT_SUPPORTED;
     phy_begin();
     esp_err_t err = channel_setup(mhz);
@@ -557,8 +568,21 @@ esp_err_t rf_set_channel(size_t index)
     return err;
 }
 
+esp_err_t rf_set_frequency(uint16_t mhz)
+{
+    if (mhz < RF_TUNE_MIN_MHZ || mhz > RF_TUNE_MAX_MHZ) return ESP_ERR_INVALID_ARG;
+    for (size_t k = 0; k < FPV_CHANNELS; ++k)
+        if (s_channels[k / 8u][k % 8u].freq_mhz == mhz) return rf_set_channel(k);
+    const uint16_t previous = s_manual.freq_mhz;
+    s_manual.freq_mhz = mhz;
+    const esp_err_t err = rf_set_channel(RF_CHANNEL_MANUAL);
+    if (err != ESP_OK) s_manual.freq_mhz = previous;
+    return err;
+}
+
 void rf_next_band(void)
 {
+    if (s_index >= FPV_CHANNELS && rf_set_channel(0) == ESP_OK) return;   /* from MAN: R1 */
     for (unsigned step = 1; step <= FPV_BANDS; ++step) {
         size_t next = ((s_index / 8u + step) % FPV_BANDS) * 8u + s_index % 8u;
         if (rf_set_channel(next) == ESP_OK) return;
@@ -567,6 +591,7 @@ void rf_next_band(void)
 
 void rf_next_channel(void)
 {
+    if (s_index >= FPV_CHANNELS && rf_set_channel(0) == ESP_OK) return;   /* from MAN: R1 */
     size_t band = s_index / 8u;
     for (unsigned step = 1; step <= 8u; ++step) {
         size_t next = band * 8u + (s_index % 8u + step) % 8u;

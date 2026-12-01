@@ -43,9 +43,10 @@ official C5VRX feature. Code: `main/ctl_line.h` (protocol, host test `test/test_
 | Request body | Reply body | Notes |
 |---|---|---|
 | `id` | `id C5VRX fw=<version+commit> proto=1 clock=1 rx_bad=<n>` | rx_bad = framed lines the C5 dropped (checksum, length) |
-| `chans` | `chans R1:5658 R2:5695 ... L8:5621` | the channel table in index order, name:MHz (48 entries, ~390 characters) |
+| `chans` | `chans R1:5658 R2:5695 ... L8:5621 X1:4990 ... Y8:5613` | the channel table in index order, name:MHz (64 entries, ~520 characters; X and Y since 5.0.0-rdest-ctl.3) |
 | `q` | `q ch=R1 freq=5658 video=1 std=AUTO scan=0 busy=0 up=123` | state: channel, receive MHz, video signal seen in the last 0.5 s, standard setting, channel scan running, a calibration owns the receiver, uptime in s (a smaller value = the C5 restarted) |
 | `ch <name>` | `ok ch=<name> freq=<MHz>` or `err ch busy` / `err ch timeout` | retunes, saved in NVS like a menu change; same channel = `ok` without a retune |
+| `freq <MHz>` | `ok freq=<MHz> ch=<name>` or `err freq busy` / `err freq timeout` | since 5.0.0-rdest-ctl.3: tunes to a frequency by hand, 4900 .. 6000, four digits, no leading zero (else `err freq bad`). A table frequency becomes that channel (the first one: 5880 = R7, not F8); any other is channel `MAN` (`q ch=MAN`). Saved in NVS (settings channel byte 64 + key `man_mhz`); same frequency = `ok` without a retune |
 | `std AUTO` / `std NTSC` / `std PAL` | `ok std=<mode>` or `err std busy` / `err std timeout` | saved like the menu's VIDEO item |
 | `scan` | `ok scan=1` or `err scan busy` / `err scan timeout` | answered once the scan has started; `q` shows `scan=1` until it ends, then the new `ch=` |
 | anything else | `err <first word> bad` | unknown command, unknown channel name (names are case sensitive), unknown standard |
@@ -68,6 +69,19 @@ next `q`; a host that wants change notices polls `q` (e.g. every 250 ms) and com
 >ch R1*48
 <ok ch=R1 freq=5658*62
 ```
+
+## Channel table (RdestIO fork, 5.0.0-rdest-ctl.3)
+
+48 channels of upstream (R, A, B, E, F, L) plus **X** (X1..X8 = 4990, 5020 .. 5200, step 30) and **Y** (a second
+low band as some manufacturers number it: Y1..Y8 = 5333, 5373 .. 5613, step 40; L stays 5362 .. 5621). The new
+bands are appended after L, so a channel index stored by an older build keeps its channel. Hand-set frequencies
+(`freq`, 4900 .. 6000 MHz) and the X band lie partly outside the documented C5 range (5180 .. 5885): the
+receiver tunes them with `phy_set_freq` like R8 / E6..E8; X-band reception was checked by the user on the bench
+(2026-12-01). The OSD menu shows a hand-set frequency as channel `MAN`, band `?`; BAND / CHANNEL go back to R1.
+
+**Future (noted 2026-12-01, user):** upload a new VRX channel table without reflashing the whole C5 - e.g. a
+`table` command on this line (or the USB console) that writes name:MHz pairs to NVS, read at boot instead of
+the built-in table (built-in = fallback; the P4 re-reads `chans`). Not designed or implemented yet.
 
 The boot log line `CTL_UART on gpio=11 baud=115200 proto=1 ...` (USB console) shows the line is up; every
 `ch` / `std` / `scan` request also prints a `CTL ...` line there.

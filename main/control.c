@@ -192,7 +192,7 @@ static void after_retune(void)
     profile_channel_changed();   /* another channel may carry another VTX */
     if (s_menu_active) menu_render();
     printf("[CHANNEL] %s %u MHz%s\n", rf_channel()->name, rf_channel()->freq_mhz,
-           rf_freq_in_spec(rf_channel()->freq_mhz) ? "" : " (above the documented C5 range, not characterised)");
+           rf_freq_in_spec(rf_channel()->freq_mhz) ? "" : " (outside the documented C5 range, not characterised)");
 }
 
 /* ---- Channel scanner -------------------------------------------------------
@@ -421,6 +421,15 @@ static bool command_arg(int c)
         if (rf_set_channel(arg) != ESP_OK) return false;
         after_retune();
         return true;
+    case CMD_SET_FREQ: {
+        const unsigned mhz = ((unsigned)c >> 24 & 0x7Fu) << 8 | arg;
+        if (mhz < RF_TUNE_MIN_MHZ || mhz > RF_TUNE_MAX_MHZ || s_channel_scan) return false;
+        if (mhz == rf_frequency_mhz() && (rf_channel_index() == RF_CHANNEL_MANUAL || rf_channel_freq(rf_channel_index()) == mhz))
+            return true;
+        if (rf_set_frequency((uint16_t)mhz) != ESP_OK) return false;
+        after_retune();
+        return true;
+    }
     case CMD_SET_STD:
         if (arg > STD_MODE_PAL) return false;
         if (s_std_mode != (std_mode_t)arg) { menu_set_standard_mode((std_mode_t)arg); settings_save(); }
@@ -499,7 +508,7 @@ static void command_run(int c, unsigned *menu_idle)
 
 static uint32_t afc_context(void)
 {
-    const uint32_t parts[5] = {(uint32_t)rf_channel_index(), s_control_epoch, (uint32_t)rf_offset_khz(),
+    const uint32_t parts[5] = {(uint32_t)rf_channel_index() | (uint32_t)rf_frequency_mhz() << 8, s_control_epoch, (uint32_t)rf_offset_khz(),
                                rf_table_generation(), phy_generation()};
     uint32_t h = 2166136261u;
     for (unsigned k = 0; k < 5u; ++k) h = (h ^ parts[k]) * 16777619u;
@@ -526,7 +535,7 @@ static void output_auto_service(bool sync_confirmed, const afc2_result_t *r, boo
                                 int64_t now)
 {
     const bool on = experimental_get(EXP_OUTPUT_AUTO) != 0u && transport_output() == 0u && !s_menu_active;   /* OFF by default */
-    const uint32_t key = (uint32_t)rf_channel_index() << 8 | transport_demod();
+    const uint32_t key = (uint32_t)rf_frequency_mhz() << 16 | (uint32_t)rf_channel_index() << 8 | transport_demod();
     if (!on || key != s_out_auto_key) {
         /* Back to the manual level first; a refusal (the shared guard) is
          * tried again on the next window. Then measure this context afresh. */

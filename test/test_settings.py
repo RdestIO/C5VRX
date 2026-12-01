@@ -49,9 +49,13 @@ const char *esp_err_to_name(esp_err_t);
 RF = r'''
 #pragma once
 #include <stdbool.h>
-#define FPV_CHANNELS 48
+#include <stdint.h>
+#define FPV_CHANNELS 64
+#define RF_CHANNEL_MANUAL FPV_CHANNELS
 unsigned rf_channel_index(void);
 bool rf_set_channel(unsigned);
+uint16_t rf_frequency_mhz(void);
+bool rf_set_frequency(uint16_t);
 '''
 HARNESS = r'''
 #include "receiver.h"
@@ -62,9 +66,9 @@ HARNESS = r'''
 #include <stdio.h>
 #include <string.h>
 typedef struct { unsigned char bytes[16]; size_t n; } slot_t;
-static slot_t slots[5], pending;
+static slot_t slots[6], pending;
 static int pending_index = -1, writes, commits, fail_open, fail_set, fail_commit;
-static unsigned output, channel, output_applied, gain_mode, gain_restores;
+static unsigned output, channel, output_applied, gain_mode, gain_restores, mhz;
 std_mode_t s_std_mode;
 static int index_of(const char *key) {
     if (!strcmp(key, "settings")) return 0;
@@ -72,6 +76,7 @@ static int index_of(const char *key) {
     if (!strcmp(key, "gain_mode")) return 2;
     if (!strcmp(key, "flywheel")) return 3;
     if (!strcmp(key, "prefs")) return 4;
+    if (!strcmp(key, "man_mhz")) return 5;
     assert(0); return -1;
 }
 esp_err_t nvs_open(const char *ns, int mode, nvs_handle_t *h) {
@@ -100,10 +105,12 @@ esp_err_t nvs_commit(nvs_handle_t h) {
 void nvs_close(nvs_handle_t h) { (void)h; pending_index = -1; }
 const char *esp_err_to_name(esp_err_t e) { (void)e; return "TEST_FAILURE"; }
 unsigned rf_channel_index(void) { return channel; }
-bool rf_set_channel(unsigned c) { channel = c; return true; }
+bool rf_set_channel(unsigned c) { channel = c; mhz = 0; return true; }
+uint16_t rf_frequency_mhz(void) { return (uint16_t)mhz; }
+bool rf_set_frequency(uint16_t m) { channel = RF_CHANNEL_MANUAL; mhz = m; return true; }
 bool transport_set_output(unsigned o) { assert(o < OUTPUT_LEVELS); output = o; ++output_applied; return true; }
 void receiver_set_gain_mode(uint8_t mode, bool save) { assert(!save); gain_mode = mode; ++gain_restores; }
-static void boot(void) { output = 0; channel = 0; s_std_mode = STD_MODE_AUTO; output_applied = 0;
+static void boot(void) { output = 0; channel = 0; mhz = 0; s_std_mode = STD_MODE_AUTO; output_applied = 0;
     gain_mode = 0; gain_restores = 0; settings_load(); }
 static void seed(unsigned slot, const unsigned char *bytes, size_t n) {
     assert(n <= sizeof(slots[slot].bytes)); slots[slot].n = n; memcpy(slots[slot].bytes, bytes, n);
@@ -166,7 +173,17 @@ int main(void) {
     assert(settings_prefs_load(&q) && q.dfilt_mode == 8 && q.filter_select == 1 && q.gain_mode == 254);
     const unsigned char future[] = {2, 1, 0, 12}; seed(4, future, sizeof(future));
     assert(!settings_prefs_load(&q));
-    puts("PASS: actual settings.c output save/reboot, legacy compatibility, invalid data, wear and NVS failures");
+    /* RdestIO fork: X / Y channels (48..63) are table channels; a hand-set
+     * frequency is channel byte 64 + key man_mhz, written only when it changed;
+     * channel 64 without man_mhz keeps the default. */
+    channel = 63; s_std_mode = STD_MODE_AUTO; settings_save(); boot(); assert(channel == 63 && mhz == 0);
+    channel = RF_CHANNEL_MANUAL; mhz = 5300; writes = commits = 0; settings_save();
+    assert(writes == 2 && commits == 2 && slots[5].n == 2); boot(); assert(channel == RF_CHANNEL_MANUAL && mhz == 5300);
+    writes = 0; settings_save(); assert(writes == 0);
+    mhz = 4990; settings_save(); assert(writes == 1); boot(); assert(channel == RF_CHANNEL_MANUAL && mhz == 4990);
+    slots[5].n = 0; boot(); assert(channel == 0 && mhz == 0);
+    const unsigned char beyond[] = {1, RF_CHANNEL_MANUAL + 1, 0, 0}; seed(0, beyond, 4); boot(); assert(channel == 0);
+    puts("PASS: actual settings.c output save/reboot, legacy compatibility, invalid data, wear, NVS failures, hand-set frequency");
     return 0;
 }
 '''
